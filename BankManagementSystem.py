@@ -686,7 +686,9 @@ def menu():
         delete_loan()
         
      elif ch == '11':
-        master_check_balance()
+        print_table("accounts")
+        print("\n")
+        print_table("loans")
      
      elif ch == '12':
         print("Session Terminated\nClosing the program")
