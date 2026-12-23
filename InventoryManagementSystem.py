@@ -1,31 +1,64 @@
-from config import DB_PASSWORD, DB_HOST, DB_USER
+from config import DB_USER, DB_HOST, DB_PASSWORD
 import mysql.connector as mysql
 
 def create_database():
-    mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD)
-    sqlcommand = mydb.cursor()
-    sqlcommand.execute("CREATE DATABASE IF NOT EXISTS inventory;")
-    mydb.commit()
-    close_db_connection(mydb, sqlcommand)
+   mydb = None
+   sqlcommand = None
+   try:
+      mydb = mysql.connect(host = DB_HOST, user = DB_USER, password =  DB_PASSWORD)
+      sqlcommand = mydb.cursor()
+      sqlcommand.execute("CREATE DATABASE IF NOT EXISTS inventory;")
+      mydb.commit()
+   except mysql.Error as err:
+      print(f"Error: {err}")
+   finally:
+      if mydb is not None and sqlcommand is not None:
+         close_db_connection(mydb, sqlcommand)
+      elif mydb is not None:
+         mydb.close()
 
 def close_db_connection(mydb, sqlcommand):
-    sqlcommand.close()
-    mydb.close()
+    if sqlcommand is not None:
+        try:
+            sqlcommand.close()
+        except mysql.Error as err:
+            print(f"Error: Failed to close cursor.\n{err}")
+    if mydb is not None:
+        try:
+            mydb.close()
+        except mysql.Error as err:
+            print(f"Error: Failed to close database.\n{err}")
 
 def get_db_connection():
-    mydb = mysql.connect(host = "localhost", user = "root", password = DB_PASSWORD, database = "inventory")
-    sqlcommand = mydb.cursor()
+    mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD, database = "inventory")
+    try:
+        sqlcommand = mydb.cursor()
+    except Exception as e:
+        print(f"Error: {e}")
+        mydb.close()
+        raise
     return mydb, sqlcommand
 
 def create_tables():
-    mydb, sqlcommand = get_db_connection()
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS suppliers(supplier_id INT PRIMARY KEY, supplier_name VARCHAR(50), aadhar_no BIGINT, phone BIGINT, address VARCHAR(50));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS products(product_id INT PRIMARY KEY, product_name VARCHAR(50), category VARCHAR(50), price INT, frequency INT, threshold INT, supplier_id INT, FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS customers(customer_id INT PRIMARY KEY, customer_name VARCHAR(50), phone BIGINT, address VARCHAR(50));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS users(user_id INT PRIMARY KEY, user_name VARCHAR(50), password VARCHAR(20), designation VARCHAR(20));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS transactions(transaction_id INT PRIMARY KEY, transaction_type VARCHAR(20), transaction_date DATE, user_id INT, product_id INT, FOREIGN KEY (product_id) REFERENCES products(product_id), FOREIGN KEY(user_id) REFERENCES users(user_id));")
-    mydb.commit()
-    close_db_connection(mydb, sqlcommand)
+   mydb = None
+   sqlcommand = None
+   try:
+      mydb, sqlcommand = get_db_connection()
+      sqlcommand.execute("CREATE TABLE IF NOT EXISTS suppliers(supplier_id INT PRIMARY KEY, supplier_name VARCHAR(50), aadhar_no BIGINT, phone BIGINT, address VARCHAR(50));")
+      sqlcommand.execute("CREATE TABLE IF NOT EXISTS products(product_id INT PRIMARY KEY, product_name VARCHAR(50), category VARCHAR(50), price INT, frequency INT, threshold INT, supplier_id INT, FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id));")
+      sqlcommand.execute("CREATE TABLE IF NOT EXISTS customers(customer_id INT PRIMARY KEY, customer_name VARCHAR(50), phone BIGINT, address VARCHAR(50));")
+      sqlcommand.execute("CREATE TABLE IF NOT EXISTS users(user_id INT PRIMARY KEY, user_name VARCHAR(50), password VARCHAR(20), designation VARCHAR(20));")
+      sqlcommand.execute("CREATE TABLE IF NOT EXISTS transactions(transaction_id INT PRIMARY KEY, transaction_type VARCHAR(20), transaction_date DATE, user_id INT, product_id INT, FOREIGN KEY (product_id) REFERENCES products(product_id), FOREIGN KEY(user_id) REFERENCES users(user_id));")
+      mydb.commit()
+   except mysql.Error as err:
+      if mydb is not None:
+         mydb.rollback()
+      print(f"Error: {err}")
+   finally:
+    if mydb is not None and sqlcommand is not None:
+      close_db_connection(mydb, sqlcommand)
+    elif mydb is not None:
+       mydb.close()
 
 def print_table(table_name):
     """Fetches and prints query results in a clean, SQL-like bordered table format."""
