@@ -1,26 +1,43 @@
-from config import DB_PASSWORD
-from config import DB_HOST
-from config import DB_USER
+from config import DB_USER, DB_HOST, DB_PASSWORD
 import mysql.connector as mysql
 
 def create_database():
+   mydb = None
+   sqlcommand = None
    try:
       mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD)
       sqlcommand = mydb.cursor()
       sqlcommand.execute("CREATE DATABASE IF NOT EXISTS bank;")
       mydb.commit()
+   except mysql.Error as err:
+      print(f"Error: {err}")
    finally:
       if mydb is not None and sqlcommand is not None:
          close_db_connection(mydb, sqlcommand)
+      elif mydb is not None:
+         mydb.close()
 
 def get_db_connection():
-  mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD, database = "bank")
-  sqlcommand = mydb.cursor()
-  return mydb, sqlcommand
+    mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD, database = "bank")
+    try:
+        sqlcommand = mydb.cursor()
+    except Exception as e:
+        print(f"Error: {e}")
+        mydb.close()
+        raise
+    return mydb, sqlcommand
 
 def close_db_connection(mydb, sqlcommand):
-   sqlcommand.close()
-   mydb.close()
+   if sqlcommand is not None:
+      try:
+         sqlcommand.close()
+      except mysql.Error as err:
+         print(f"Error: Failed to close cursor.\n{err}")
+   if mydb is not None:
+      try:
+         mydb.close()
+      except mysql.Error as err:
+         print(f"Error: Failed to close database.\n{err}")
 
 def print_table(sqlcommand, rows):
   """Prints query results in a clean, SQL-like bordered table format."""
@@ -58,8 +75,8 @@ def print_table(sqlcommand, rows):
   print(separator + "\n")
 
 def create_file():
-   mydb, sqlcommand = get_db_connection()
    try:
+      mydb, sqlcommand = get_db_connection()
       sqlcommand.execute("CREATE TABLE IF NOT EXISTS account(acc_no INT PRIMARY KEY, name VARCHAR(50), age INT, phone BIGINT, dob VARCHAR(20), address VARCHAR(50), aadhar_no BIGINT, bank_balance BIGINT);")
       sqlcommand.execute("CREATE TABLE IF NOT EXISTS loan(acc_no INT , aadhar_no BIGINT, name VARCHAR(50), phone BIGINT, principal INT, time INT, rate INT, FOREIGN KEY(acc_no) REFERENCES account(acc_no));")
       mydb.commit()
@@ -69,10 +86,12 @@ def create_file():
    finally:
       if mydb is not None and sqlcommand is not None:
          close_db_connection(mydb, sqlcommand)
+      elif mydb is not None:
+         mydb.close()
 
 def master_check_balance():
-   mydb, sqlcommand = get_db_connection()
    try:
+      mydb, sqlcommand = get_db_connection()
       sqlcommand.execute("SELECT * FROM account;")
       result = sqlcommand.fetchall()
       print_table(sqlcommand, result)
@@ -82,10 +101,14 @@ def master_check_balance():
    finally:
       if mydb is not None and sqlcommand is not None:
          close_db_connection(mydb, sqlcommand)
+      elif mydb is not None:
+         mydb.close()
 
 def check_balance():
-   mydb, sqlcommand = get_db_connection()
+   mydb = None
+   sqlcommand = None
    try:
+      mydb, sqlcommand = get_db_connection()
       try:
          acc = int(input("Enter the account number: "))
       except ValueError as err:
@@ -104,8 +127,12 @@ def check_balance():
    finally:
       if mydb is not None and sqlcommand is not None:
          close_db_connection(mydb, sqlcommand)
+      elif mydb is not None:
+         mydb.close()
 
 def create_account():
+   mydb = None
+   sqlcommand = None
    try:
       while True:
          mydb, sqlcommand = get_db_connection()
@@ -140,10 +167,14 @@ def create_account():
    finally:
       if mydb is not None and sqlcommand is not None:
          close_db_connection(mydb, sqlcommand)
+      elif mydb is not None:
+         mydb.close()
 
 def deposit_money():
-   mydb, sqlcommand = get_db_connection()
+   mydb = None
+   sqlcommand = None
    try:
+      mydb, sqlcommand = get_db_connection()
       while True:
          ch = input("Do you want to deposit money(y/n)?: ").strip().lower()
          if(ch != 'y'):
@@ -183,10 +214,14 @@ def deposit_money():
    finally:
       if mydb is not None and sqlcommand is not None:
          close_db_connection(mydb, sqlcommand)
+      elif mydb is not None:
+         mydb.close()
    
 def withdraw_money():
-   mydb, sqlcommand = get_db_connection()
+   mydb = None
+   sqlcommand = None
    try:
+      mydb, sqlcommand = get_db_connection()
       while True:
          ch = input("Do you want to withdraw money(y/n)?: ").strip().lower()
          if(ch != 'y'):
@@ -230,10 +265,14 @@ def withdraw_money():
    finally:
       if mydb is not None and sqlcommand is not None:
          close_db_connection(mydb, sqlcommand)
+      elif mydb is not None:
+         mydb.close()
 
 def update_details():
- mydb, sqlcommand = get_db_connection()
+ mydb = None
+ sqlcommand = None
  try:
+   mydb, sqlcommand = get_db_connection()
    while True:
       ch = input("Do you want to update details(y/n)?: ").strip().lower()
       if (ch != 'y'):
@@ -343,10 +382,14 @@ def update_details():
  finally:
    if mydb is not None and sqlcommand is not None:
       close_db_connection(mydb, sqlcommand)
+   elif mydb is not None:
+      mydb.close()
 
 def delete_account():
- mydb, sqlcommand = get_db_connection()
+ mydb = None
+ sqlcommand = None
  try:
+   mydb, sqlcommand = get_db_connection()
    while True:
       try:
          ch = input("Do you want to delete account(y/n)?: ").strip().lower()
@@ -394,10 +437,12 @@ def delete_account():
  finally:
    if mydb is not None and sqlcommand is not None:
       close_db_connection(mydb, sqlcommand)
+   elif mydb is not None:
+      mydb.close()
     
 def search_account():
- mydb, sqlcommand = get_db_connection()
  try:
+   mydb, sqlcommand = get_db_connection()
    while True:
     try:
       choice = input("Do you want to search record(s)(y/n)?:").strip().lower()
@@ -429,9 +474,14 @@ def search_account():
  finally:
    if mydb is not None and sqlcommand is not None:
       close_db_connection(mydb, sqlcommand)
+   elif mydb is not None:
+      mydb.close()
 
- mydb, sqlcommand = get_db_connection()
+def add_loan():
+ mydb = None
+ sqlcommand = None
  try:
+   mydb, sqlcommand = get_db_connection()
    while True:
       try:
          ch = input("Do you want to avail loan services(y/n)?: ").strip().lower()
@@ -474,10 +524,14 @@ def search_account():
  finally:
       if mydb is not None and sqlcommand is not None:
          close_db_connection(mydb, sqlcommand)
+      elif mydb is not None:
+         mydb.close()
 
 def search_loan_data():
-   mydb, sqlcommand = get_db_connection()
+   mydb = None
+   sqlcommand = None
    try:
+      mydb, sqlcommand = get_db_connection()
       while True:
          try:
             acc_no = int(input("Enter the account number to search for active loans: "))
@@ -503,10 +557,14 @@ def search_loan_data():
    finally:
       if mydb is not None and sqlcommand is not None:
          close_db_connection(mydb, sqlcommand)
+      elif mydb is not None:
+         mydb.close()
 
 def delete_loan():
- mydb, sqlcommand = get_db_connection()
+ mydb = None
+ sqlcommand = None
  try:
+   mydb, sqlcommand = get_db_connection()
    while True:
       try:
          ch = input("Do you want to delete a loan record(y/n)?: ").strip().lower()
@@ -538,6 +596,8 @@ def delete_loan():
  finally:
    if mydb is not None and sqlcommand is not None:
       close_db_connection(mydb, sqlcommand)
+   elif mydb is not None:
+      mydb.close()
 
 def menu():
     while True:
