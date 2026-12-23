@@ -2,6 +2,8 @@ from config import DB_PASSWORD, DB_HOST, DB_USER
 import mysql.connector as mysql
 
 def create_database():
+    mydb = None
+    sqlcommand = None
     try:
         mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD)
         sqlcommand = mydb.cursor()
@@ -10,17 +12,34 @@ def create_database():
     finally:
         if mydb is not None and sqlcommand is not None:
             close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def get_db_connection():
     mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD, database = "college")
-    sqlcommand = mydb.cursor()
+    try:
+        sqlcommand = mydb.cursor()
+    except Exception as e:
+        print(f"Error: {e}")
+        mydb.close()
+        raise
     return mydb, sqlcommand
 
 def close_db_connection(mydb, sqlcommand):
-    sqlcommand.close()
-    mydb.close()
+    if sqlcommand is not None:
+        try:
+            sqlcommand.close()
+        except mysql.Error as err:
+            print(f"Error: Failed to close cursor.\n{err}")
+    if mydb is not None:
+        try:
+            mydb.close()
+        except mysql.Error as err:
+            print(f"Error: Failed to close database.\n{err}")
 
 def create_table():
+ mydb = None
+ sqlcommand = None
  try:
     mydb, sqlcommand = get_db_connection()
     try:
@@ -31,56 +50,69 @@ def create_table():
  finally:
     if mydb is not None and sqlcommand is not None:
         close_db_connection(mydb, sqlcommand)
+    elif mydb is not None:
+        mydb.close()
+
+def _render_table(headers, rows):
+    """Renders normalized headers and rows in a bordered SQL-like table."""
+    normalized_rows = [
+        ["" if val is None else str(val) for val in row]
+        for row in rows
+    ]
+    col_widths = [
+        max([len(str(h))] + [len(r[i]) for r in normalized_rows])
+        for i, h in enumerate(headers)
+    ]
+    header_row = " | ".join(
+        str(h).ljust(col_widths[i]) for i, h in enumerate(headers)
+    )
+    separator = "-+-".join("-" * w for w in col_widths)
+
+    print("\n" + separator)
+    print(header_row)
+    print(separator)
+    for r in normalized_rows:
+        print(" | ".join(r[i].ljust(col_widths[i]) for i in range(len(headers))))
+    print(separator + "\n")
 
 def print_table(table_name):
     """Fetches and prints query results in a clean, SQL-like bordered table format."""
-    mydb, sqlcommand = get_db_connection()
-
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         sqlcommand.execute(f"SELECT * FROM {table_name};")
         rows = sqlcommand.fetchall()
         if not rows:
             print(f"\nNo records found in {table_name}.")
             return
-        # Extract column names from the cursor description
         headers = [desc[0] for desc in sqlcommand.description]
-        # Determine the maximum width needed for each column based on headers and data
-        col_widths = [
-            max(len(str(val)) for val in [h] + [str(row[i]) for row in rows])
-            for i, h in enumerate(headers)
-        ]
-        # Build the header and separator rows
-        header_row = " | ".join(
-            str(h).ljust(col_widths[i]) for i, h in enumerate(headers)
-        )
-        separator = "-+-".join("-" * w for w in col_widths)
-        # Print the table to the console
-        print("\n" + separator)
-        print(header_row)
-        print(separator)
-        for row in rows:
-            print(
-                " | ".join(
-                    str(val if val is not None else "").ljust(col_widths[i])
-                    for i, val in enumerate(row)
-                )
-            )
-        print(separator + "\n")
+        _render_table(headers, rows)
     except Exception as e:
         print(f"Error retrieving table data: {e}")
     finally:
-        close_db_connection(mydb, sqlcommand)
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def print_record(sqlcommand, row):
     """Prints one or more database records in a bordered table format."""
-    if not row:
+    if not row or sqlcommand is None or not sqlcommand.description:
         print("No record to display.")
         return
 
-    # Normalize input so `rows` is always a list of row tuples/lists
-    if isinstance(row, list):
-        rows = row
-    elif isinstance(row, (tuple, dict)):
+    headers = [desc[0] for desc in sqlcommand.description]
+
+    # Normalize input so `rows` is always a list of indexable sequences
+    if isinstance(row, dict):
+        rows = [[row.get(h) for h in headers]]
+    elif isinstance(row, list):
+        rows = [
+            [r.get(h) for h in headers] if isinstance(r, dict) else r
+            for r in row
+        ]
+    elif isinstance(row, tuple):
         rows = [row]
     else:
         rows = list(row)
@@ -89,40 +121,13 @@ def print_record(sqlcommand, row):
         print("No record to display.")
         return
 
-    # Extract column names from the cursor description
-    headers = [desc[0] for desc in sqlcommand.description]
-
-    # Determine the maximum width needed for each column based on headers and data
-    col_widths = [
-        max(len(str(val)) for val in [h] + [str(r[i]) for r in rows])
-        for i, h in enumerate(headers)
-    ]
-
-    # Build the header and separator rows
-    header_row = " | ".join(
-        str(h).ljust(col_widths[i]) for i, h in enumerate(headers)
-    )
-
-    separator = "-+-".join("-" * w for w in col_widths)
-
-    # Print the bordered table to the console
-    print("\n" + separator)
-    print(header_row)
-    print(separator)
-
-    for r in rows:
-        print(
-            " | ".join(
-                str(val if val is not None else "").ljust(col_widths[i])
-                for i, val in enumerate(r)
-            )
-        )
-        
-    print(separator + "\n")
+    _render_table(headers, rows) 
 
 def enroll():
-    mydb, sqlcommand = get_db_connection()
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         while True:
             try:
                 reg_no = int(input("Enter the registration number: "))
@@ -163,10 +168,14 @@ def enroll():
     finally:
         if mydb is not None and sqlcommand is not None:
             close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def unenroll():
-    mydb, sqlcommand = get_db_connection()
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         while True:
             try:
                 reg_no = int(input("Enter student's registration number to unenroll: "))
@@ -202,10 +211,14 @@ def unenroll():
     finally:
         if mydb is not None and sqlcommand is not None:
             close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def update():
-    mydb, sqlcommand = get_db_connection()
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         while True: 
             try:
                 reg_no = int(input("Enter the student's registration number: "))
@@ -320,10 +333,14 @@ def update():
     finally:
         if mydb is not None and sqlcommand is not None:
             close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def search():
-    mydb, sqlcommand = get_db_connection()
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         while True:
             try:
                 reg_no = int(input("Enter the registration number: "))
@@ -347,6 +364,8 @@ def search():
     finally:
         if mydb is not None and sqlcommand is not None:
             close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def menu():
     tablename = "students"
