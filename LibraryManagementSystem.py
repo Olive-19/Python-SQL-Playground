@@ -1,26 +1,47 @@
-from config import DB_PASSWORD, DB_HOST, DB_USER
+from config import DB_USER, DB_HOST, DB_PASSWORD
 import mysql.connector as mysql
 
 def create_database():
+    mydb = None
+    sqlcommand = None
     try:
-        mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD)
+        mydb = mysql.connect(host = DB_HOST, user = DB_USER, password =  DB_PASSWORD)
         sqlcommand = mydb.cursor()
-        sqlcommand.execute("CREATE DATABASE IF NOT EXISTS `library`;")
+        sqlcommand.execute("CREATE DATABASE IF NOT EXISTS library;")
         mydb.commit()
+    except mysql.Error as err:
+        print(f"Error: {err}")
     finally:
         if mydb is not None and sqlcommand is not None:
             close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def get_db_connection():
     mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD, database = "library")
-    sqlcommand = mydb.cursor()
+    try:
+        sqlcommand = mydb.cursor()
+    except Exception as e:
+        print(f"Error: {e}")
+        mydb.close()
+        raise
     return mydb, sqlcommand
 
 def close_db_connection(mydb, sqlcommand):
-    sqlcommand.close()
-    mydb.close()
+    if sqlcommand is not None:
+        try:
+            sqlcommand.close()
+        except mysql.Error as err:
+            print(f"Error: Failed to close cursor.\n{err}")
+    if mydb is not None:
+        try:
+            mydb.close()
+        except mysql.Error as err:
+            print(f"Error: Failed to close database.\n{err}")
 
 def create_tables():
+    mydb = None
+    sqlcommand = None
     try:
         mydb, sqlcommand = get_db_connection()
         try:
@@ -33,6 +54,8 @@ def create_tables():
     finally:
         if mydb is not None and sqlcommand is not None:
             close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def print_table(table_name):
     """Fetches and prints query results in a clean, SQL-like bordered table format."""
@@ -120,9 +143,11 @@ def print_record(sqlcommand, row):
     print(separator + "\n")
 
 def add_data(table_name):
-    mydb, sqlcommand = get_db_connection()
+    mydb = None
+    sqlcommand = None
     print("\n*** RECORD ADDITION MENU ***")
     try:
+        mydb, sqlcommand = get_db_connection()
         while True:
             match table_name:
                 case "books":
@@ -177,11 +202,16 @@ def add_data(table_name):
             if(ch != 'y'):
                 break
     finally:
-        close_db_connection(mydb, sqlcommand)
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def update_data(table_name):
-    mydb, sqlcommand = get_db_connection()
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         while True:
             match table_name:
                 case "books":
@@ -344,11 +374,16 @@ def update_data(table_name):
             if ch != "y":
                 break
     finally:
-        close_db_connection(mydb, sqlcommand)
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def search_data(table_name):
-    mydb, sqlcommand = get_db_connection()
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         while True:
             match table_name:
                 case "books":
@@ -386,11 +421,16 @@ def search_data(table_name):
             if(ch != 'y'):
                 break
     finally:
-        close_db_connection(mydb, sqlcommand)
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def delete_data(table_name):
-    mydb, sqlcommand = get_db_connection()
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         while True:
             match table_name:
                 case "books":
@@ -458,7 +498,10 @@ def delete_data(table_name):
             if(ch != 'y'):
                 break
     finally:
-        close_db_connection(mydb, sqlcommand)
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def menu():
     table_map = {'a': 'books', 'b': 'transactions'}

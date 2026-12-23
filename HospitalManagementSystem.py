@@ -1,4 +1,4 @@
-from config import DB_PASSWORD, DB_HOST, DB_USER
+from config import DB_USER, DB_HOST, DB_PASSWORD
 import mysql.connector as mysql
 PK_MAP = {
     "departments": "department_code",
