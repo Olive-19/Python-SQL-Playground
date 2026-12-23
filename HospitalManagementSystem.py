@@ -14,110 +14,143 @@ PK_MAP = {
 }
 
 def create_database():
-    mydb = mysql.connect(host = DB_HOST, user = DB_USER, password =  DB_PASSWORD)
-    sqlcommand = mydb.cursor()
-    sqlcommand.execute("CREATE DATABASE IF NOT EXISTS hospital;")
-    mydb.commit()
-    close_db_connection(mydb, sqlcommand)
+    mydb = None
+    sqlcommand = None
+    try:
+        mydb = mysql.connect(host = DB_HOST, user = DB_USER, password =  DB_PASSWORD)
+        sqlcommand = mydb.cursor()
+        sqlcommand.execute("CREATE DATABASE IF NOT EXISTS hospital;")
+        mydb.commit()
+    except mysql.Error as err:
+        print(f"Error: {err}")
+    finally:
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def get_db_connection():
-    mydb = mysql.connect(host = "localhost", user = "root", password = DB_PASSWORD, database = "hospital")
-    sqlcommand = mydb.cursor()
+    mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD, database = "hospital")
+    try:
+        sqlcommand = mydb.cursor()
+    except Exception as e:
+        print(f"Error: {e}")
+        mydb.close()
+        raise
     return mydb, sqlcommand
-
+    
 def close_db_connection(mydb, sqlcommand):
-    sqlcommand.close()
-    mydb.close()
+    if sqlcommand is not None:
+        try:
+            sqlcommand.close()
+        except mysql.Error as err:
+            print(f"Error: Failed to close cursor.\n{err}")
+    if mydb is not None:
+        try:
+            mydb.close()
+        except mysql.Error as err:
+            print(f"Error: Failed to close database.\n{err}")
 
 def create_tables():
-    mydb, sqlcommand = get_db_connection()
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS departments(department_code INT PRIMARY KEY, department_name VARCHAR(20), location VARCHAR(30));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS doctors(doc_id INT PRIMARY KEY, doc_name VARCHAR(20), specialist VARCHAR(20), phone VARCHAR(12) NOT NULL, department_code INT, FOREIGN KEY(department_code) REFERENCES departments(department_code));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS patients(pat_no INT PRIMARY KEY, name VARCHAR(20), aadhar VARCHAR(12) NOT NULL, dob DATE, gender ENUM('Male', 'Female', 'Other'), phone VARCHAR(12) NOT NULL, address VARCHAR(50), doc_id INT, FOREIGN KEY(doc_id) REFERENCES doctors(doc_id));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS rooms(room_no INT PRIMARY KEY, room_capacity INT, room_type ENUM('General Ward', 'Maternity', 'ICU', 'Private'), status ENUM('occupied', 'vacant'), pat_no INT, FOREIGN KEY(pat_no) REFERENCES patients(pat_no));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS appointments(app_id INT PRIMARY KEY, pat_no INT, doc_id INT, date DATE, time TIME, status ENUM('Completed', 'Pending', 'Cancelled') DEFAULT 'Pending', amount INT DEFAULT 500, payment_status ENUM('Paid', 'Pending'), FOREIGN KEY(pat_no) REFERENCES patients(pat_no), FOREIGN KEY(doc_id) REFERENCES doctors(doc_id));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS medical_records(record_id INT PRIMARY KEY, pat_no INT, doc_id INT, app_id INT, diagnosis VARCHAR(30), prescription VARCHAR(40), FOREIGN KEY(pat_no) REFERENCES patients(pat_no), FOREIGN KEY(doc_id) REFERENCES doctors(doc_id), FOREIGN KEY(app_id) REFERENCES appointments(app_id));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS lab_tests(test_id INT PRIMARY KEY, test_name VARCHAR(30), cost INT);")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS lab_bills(bill_id INT PRIMARY KEY, pat_no INT, test_id INT, cost INT, FOREIGN KEY(pat_no) REFERENCES patients(pat_no), FOREIGN KEY(test_id) REFERENCES lab_tests(test_id));")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS inventory(med_id INT PRIMARY KEY, med_name VARCHAR(20), stock INT NOT NULL DEFAULT 0 CHECK(stock >= 0), price DECIMAL(10, 2), type VARCHAR(20), expiry_date DATE);")
-    sqlcommand.execute("CREATE TABLE IF NOT EXISTS pharmacy(dispense_id INT PRIMARY KEY, pat_no INT, med_id INT, quantity INT, cost DECIMAL(10, 2), amount DECIMAL(10, 2), Dispensed DATE, FOREIGN KEY(pat_no) REFERENCES patients(pat_no), FOREIGN KEY(med_id) REFERENCES inventory(med_id));")
-    sqlcommand.execute("DROP TRIGGER IF EXISTS before_pharmacy_insert")
-    sqlcommand.execute("""
-    CREATE TRIGGER before_pharmacy_insert
-    BEFORE INSERT ON pharmacy
-    FOR EACH ROW
-    BEGIN
-        DECLARE available_stock INT;
-        DECLARE unit_price DECIMAL(10, 2);
-        SELECT stock, price
-        INTO available_stock, unit_price
-        FROM inventory
-        WHERE med_id = NEW.med_id
-        FOR UPDATE;
-        IF available_stock IS NULL THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Error: Medicine ID does not exist in inventory';
-        END IF;
-        IF NEW.quantity > available_stock THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Error: Quantity exceeds available stock';
-        END IF;
-        SET NEW.cost = unit_price;
-        SET NEW.amount = NEW.quantity * unit_price;
-        UPDATE inventory
-        SET stock = stock - NEW.quantity
-        WHERE med_id = NEW.med_id;
-    END
-    """)
-    sqlcommand.execute("DROP TRIGGER IF EXISTS after_pharmacy_delete")
-    sqlcommand.execute("""
-    CREATE TRIGGER after_pharmacy_delete
-    AFTER DELETE ON pharmacy
-    FOR EACH ROW
-    BEGIN
-        UPDATE inventory
-        SET stock = stock + OLD.quantity
-        WHERE med_id = OLD.med_id;
-    END
-    """)
-    sqlcommand.execute("DROP TRIGGER IF EXISTS before_lab_bills_insert")
-    sqlcommand.execute("""
-    CREATE TRIGGER before_lab_bills_insert
-    BEFORE INSERT ON lab_bills
-    FOR EACH ROW
-    BEGIN
-        DECLARE test_cost INT;
-        SELECT cost
-        INTO test_cost
-        FROM lab_tests
-        WHERE test_id = NEW.test_id;
-        IF test_cost IS NULL THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Error: Test ID does not exist in lab_tests';
-        END IF;
-        SET NEW.cost = test_cost;
-    END
-    """)
-    sqlcommand.execute("DROP TRIGGER IF EXISTS before_lab_bills_update")
-    sqlcommand.execute("""
-    CREATE TRIGGER before_lab_bills_update
-    BEFORE UPDATE ON lab_bills
-    FOR EACH ROW
-    BEGIN
-        DECLARE test_cost INT;
-        SELECT cost
-        INTO test_cost
-        FROM lab_tests
-        WHERE test_id = NEW.test_id;
-        IF test_cost IS NULL THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Error: Test ID does not exist in lab_tests';
-        END IF;
-        SET NEW.cost = test_cost;
-    END
-    """)
-    mydb.commit()
-    close_db_connection(mydb, sqlcommand)
+    mydb = None
+    sqlcommand = None
+    try:
+        mydb, sqlcommand = get_db_connection()
+        sqlcommand.execute("CREATE TABLE IF NOT EXISTS departments(department_code INT PRIMARY KEY, department_name VARCHAR(20), location VARCHAR(30));")
+        sqlcommand.execute("CREATE TABLE IF NOT EXISTS doctors(doc_id INT PRIMARY KEY, doc_name VARCHAR(20), specialist VARCHAR(20), phone VARCHAR(12) NOT NULL, department_code INT, FOREIGN KEY(department_code) REFERENCES departments(department_code));")
+        sqlcommand.execute("CREATE TABLE IF NOT EXISTS patients(pat_no INT PRIMARY KEY, name VARCHAR(20), aadhar VARCHAR(12) NOT NULL, dob DATE, gender ENUM('Male', 'Female', 'Other'), phone VARCHAR(12) NOT NULL, address VARCHAR(50), doc_id INT, FOREIGN KEY(doc_id) REFERENCES doctors(doc_id));")
+        sqlcommand.execute("CREATE TABLE IF NOT EXISTS rooms(room_no INT PRIMARY KEY, room_capacity INT, room_type ENUM('General Ward', 'Maternity', 'ICU', 'Private'), status ENUM('occupied', 'vacant'), pat_no INT, FOREIGN KEY(pat_no) REFERENCES patients(pat_no));")
+        sqlcommand.execute("CREATE TABLE IF NOT EXISTS appointments(app_id INT PRIMARY KEY, pat_no INT, doc_id INT, date DATE, time TIME, status ENUM('Completed', 'Pending', 'Cancelled') DEFAULT 'Pending', amount INT DEFAULT 500, payment_status ENUM('Paid', 'Pending'), FOREIGN KEY(pat_no) REFERENCES patients(pat_no), FOREIGN KEY(doc_id) REFERENCES doctors(doc_id));")
+        sqlcommand.execute("CREATE TABLE IF NOT EXISTS medical_records(record_id INT PRIMARY KEY, pat_no INT, doc_id INT, app_id INT, diagnosis VARCHAR(30), prescription VARCHAR(40), FOREIGN KEY(pat_no) REFERENCES patients(pat_no), FOREIGN KEY(doc_id) REFERENCES doctors(doc_id), FOREIGN KEY(app_id) REFERENCES appointments(app_id));")
+        sqlcommand.execute("CREATE TABLE IF NOT EXISTS lab_tests(test_id INT PRIMARY KEY, test_name VARCHAR(30), cost INT);")
+        sqlcommand.execute("CREATE TABLE IF NOT EXISTS lab_bills(bill_id INT PRIMARY KEY, pat_no INT, test_id INT, cost INT, FOREIGN KEY(pat_no) REFERENCES patients(pat_no), FOREIGN KEY(test_id) REFERENCES lab_tests(test_id));")
+        sqlcommand.execute("CREATE TABLE IF NOT EXISTS inventory(med_id INT PRIMARY KEY, med_name VARCHAR(20), stock INT NOT NULL DEFAULT 0 CHECK(stock >= 0), price DECIMAL(10, 2), type VARCHAR(20), expiry_date DATE);")
+        sqlcommand.execute("CREATE TABLE IF NOT EXISTS pharmacy(dispense_id INT PRIMARY KEY, pat_no INT, med_id INT, quantity INT, cost DECIMAL(10, 2), amount DECIMAL(10, 2), Dispensed DATE, FOREIGN KEY(pat_no) REFERENCES patients(pat_no), FOREIGN KEY(med_id) REFERENCES inventory(med_id));")
+        sqlcommand.execute("DROP TRIGGER IF EXISTS before_pharmacy_insert")
+        sqlcommand.execute("""
+        CREATE TRIGGER before_pharmacy_insert
+        BEFORE INSERT ON pharmacy
+        FOR EACH ROW
+        BEGIN
+            DECLARE available_stock INT;
+            DECLARE unit_price DECIMAL(10, 2);
+            SELECT stock, price
+            INTO available_stock, unit_price
+            FROM inventory
+            WHERE med_id = NEW.med_id
+            FOR UPDATE;
+            IF available_stock IS NULL THEN
+                SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Error: Medicine ID does not exist in inventory';
+            END IF;
+            IF NEW.quantity > available_stock THEN
+                SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Error: Quantity exceeds available stock';
+            END IF;
+            SET NEW.cost = unit_price;
+            SET NEW.amount = NEW.quantity * unit_price;
+            UPDATE inventory
+            SET stock = stock - NEW.quantity
+            WHERE med_id = NEW.med_id;
+        END
+        """)
+        sqlcommand.execute("DROP TRIGGER IF EXISTS after_pharmacy_delete")
+        sqlcommand.execute("""
+        CREATE TRIGGER after_pharmacy_delete
+        AFTER DELETE ON pharmacy
+        FOR EACH ROW
+        BEGIN
+            UPDATE inventory
+            SET stock = stock + OLD.quantity
+            WHERE med_id = OLD.med_id;
+        END
+        """)
+        sqlcommand.execute("DROP TRIGGER IF EXISTS before_lab_bills_insert")
+        sqlcommand.execute("""
+        CREATE TRIGGER before_lab_bills_insert
+        BEFORE INSERT ON lab_bills
+        FOR EACH ROW
+        BEGIN
+            DECLARE test_cost INT;
+            SELECT cost
+            INTO test_cost
+            FROM lab_tests
+            WHERE test_id = NEW.test_id;
+            IF test_cost IS NULL THEN
+                SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Error: Test ID does not exist in lab_tests';
+            END IF;
+            SET NEW.cost = test_cost;
+        END
+        """)
+        sqlcommand.execute("DROP TRIGGER IF EXISTS before_lab_bills_update")
+        sqlcommand.execute("""
+        CREATE TRIGGER before_lab_bills_update
+        BEFORE UPDATE ON lab_bills
+        FOR EACH ROW
+        BEGIN
+            DECLARE test_cost INT;
+            SELECT cost
+            INTO test_cost
+            FROM lab_tests
+            WHERE test_id = NEW.test_id;
+            IF test_cost IS NULL THEN
+                SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Error: Test ID does not exist in lab_tests';
+            END IF;
+            SET NEW.cost = test_cost;
+        END
+        """)
+        mydb.commit()
+    except mysql.Error as err:
+        if mydb is not None:
+            mydb.rollback()
+        print(f"Error: {err}")
+    finally:
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def menu():
     TABLE_MAP = {
@@ -144,7 +177,7 @@ def menu():
         print("h. Lab Bills")
         print("i. Inventory")
         print("j. Pharmacy")
-        print("k.  Exit")
+        print("k. Exit")
         ch = input("Choose an option(a-k): ").strip().lower()
         if ch in TABLE_MAP:
             table_name = TABLE_MAP[ch]
@@ -173,7 +206,7 @@ def menu():
                     print_table(table_name)
                 case 6:
                     print("System: Session Terminated.\n")
-                    break
+                    return
                 case _:
                     print("Error: Invalid value entered.\n")
 
@@ -181,56 +214,68 @@ def menu():
             print("System: Session Terminated.\n")
             break
         else:
-            print("Error: Invalid Value entered\n")
-                    
+            print("Error: Invalid value entered\n")
+
+def _render_table(headers, rows):
+    """Renders normalized headers and rows in a bordered SQL-like table."""
+    normalized_rows = [
+        ["" if val is None else str(val) for val in row]
+        for row in rows
+    ]
+    col_widths = [
+        max([len(str(h))] + [len(r[i]) for r in normalized_rows])
+        for i, h in enumerate(headers)
+    ]
+    header_row = " | ".join(
+        str(h).ljust(col_widths[i]) for i, h in enumerate(headers)
+    )
+    separator = "-+-".join("-" * w for w in col_widths)
+
+    print("\n" + separator)
+    print(header_row)
+    print(separator)
+    for r in normalized_rows:
+        print(" | ".join(r[i].ljust(col_widths[i]) for i in range(len(headers))))
+    print(separator + "\n")
+
 def print_table(table_name):
     """Fetches and prints query results in a clean, SQL-like bordered table format."""
-    mydb, sqlcommand = get_db_connection()
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         sqlcommand.execute(f"SELECT * FROM {table_name};")
         rows = sqlcommand.fetchall()
         if not rows:
             print(f"\nNo records found in {table_name}.")
             return
-        # Extract column names from the cursor description
         headers = [desc[0] for desc in sqlcommand.description]
-        # Determine the maximum width needed for each column based on headers and data
-        col_widths = [
-            max(len(str(val)) for val in [h] + [str(row[i]) for row in rows])
-            for i, h in enumerate(headers)
-        ]
-        # Build the header and separator rows
-        header_row = " | ".join(
-            str(h).ljust(col_widths[i]) for i, h in enumerate(headers)
-        )
-        separator = "-+-".join("-" * w for w in col_widths)
-        # Print the table to the console
-        print("\n" + separator)
-        print(header_row)
-        print(separator)
-        for row in rows:
-            print(
-                " | ".join(
-                    str(val if val is not None else "").ljust(col_widths[i])
-                    for i, val in enumerate(row)
-                )
-            )
-        print(separator + "\n")
+        _render_table(headers, rows)
     except Exception as e:
         print(f"Error retrieving table data: {e}")
     finally:
-        close_db_connection(mydb, sqlcommand)
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def print_record(sqlcommand, row):
     """Prints one or more database records in a bordered table format."""
-    if not row:
+    if not row or sqlcommand is None or not sqlcommand.description:
         print("No record to display.")
         return
 
-    # Normalize input so `rows` is always a list of row tuples/lists
-    if isinstance(row, list):
-        rows = row
-    elif isinstance(row, (tuple, dict)):
+    headers = [desc[0] for desc in sqlcommand.description]
+
+    # Normalize input so `rows` is always a list of indexable sequences
+    if isinstance(row, dict):
+        rows = [[row.get(h) for h in headers]]
+    elif isinstance(row, list):
+        rows = [
+            [r.get(h) for h in headers] if isinstance(r, dict) else r
+            for r in row
+        ]
+    elif isinstance(row, tuple):
         rows = [row]
     else:
         rows = list(row)
@@ -239,34 +284,7 @@ def print_record(sqlcommand, row):
         print("No record to display.")
         return
 
-    # Extract column names from the cursor description
-    headers = [desc[0] for desc in sqlcommand.description]
-
-    # Determine the maximum width needed for each column based on headers and data
-    col_widths = [
-        max(len(str(val)) for val in [h] + [str(r[i]) for r in rows])
-        for i, h in enumerate(headers)
-    ]
-
-    # Build the header and separator rows
-    header_row = " | ".join(
-        str(h).ljust(col_widths[i]) for i, h in enumerate(headers)
-    )
-    separator = "-+-".join("-" * w for w in col_widths)
-
-    # Print the bordered table to the console
-    print("\n" + separator)
-    print(header_row)
-    print(separator)
-
-    for r in rows:
-        print(
-            " | ".join(
-                str(val if val is not None else "").ljust(col_widths[i])
-                for i, val in enumerate(r)
-            )
-        )
-    print(separator + "\n")
+    _render_table(headers, rows)          
 
 def add_data(table_name):
     mydb, sqlcommand = get_db_connection()
@@ -281,14 +299,19 @@ def add_data(table_name):
                         continue
                     name = input("Enter the department name: ")
                     loc = input("Enter the department location: ")
-                    query = "INSERT INTO  departments(department_code, department_name, location) VALUES(%s, %s, %s);"
-                    values = (id, name, loc)
-                    sqlcommand.execute(query, values)
-                    mydb.commit()
-                    sqlcommand.execute("SELECT * FROM departments WHERE department_code = %s;", (id,  ))
-                    result = sqlcommand.fetchall()
-                    print_record(sqlcommand, result)
-                    print("System: Record added")
+                    try:
+                        query = "INSERT INTO  departments(department_code, department_name, location) VALUES(%s, %s, %s);"
+                        values = (id, name, loc)
+                        sqlcommand.execute(query, values)
+                        mydb.commit()
+                        sqlcommand.execute("SELECT * FROM departments WHERE department_code = %s;", (id,  ))
+                        result = sqlcommand.fetchall()
+                        print_record(sqlcommand, result)
+                        print("System: Record added")
+                    except mysql.Error as err:
+                        mydb.rollback()
+                        print(f"Error: {err}")
+                        continue
                     ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
                     if(ch != 'y'):
                         break
@@ -306,14 +329,19 @@ def add_data(table_name):
                     except ValueError:
                         print("Error: Please enter a valid department id")
                         continue
-                    query = "INSERT INTO doctors(doc_id, doc_name, specialist, phone, department_code) VALUES(%s, %s, %s, %s, %s);"
-                    values = (id, name, specialist, phone, de_id)
-                    sqlcommand.execute(query, values)
-                    mydb.commit()
-                    sqlcommand.execute("SELECT * FROM doctors WHERE doc_id = %s;", (id, ))
-                    result = sqlcommand.fetchall()
-                    print_record(sqlcommand, result)
-                    print("System: Record added")
+                    try:
+                        query = "INSERT INTO doctors(doc_id, doc_name, specialist, phone, department_code) VALUES(%s, %s, %s, %s, %s);"
+                        values = (id, name, specialist, phone, de_id)
+                        sqlcommand.execute(query, values)
+                        mydb.commit()
+                        sqlcommand.execute("SELECT * FROM doctors WHERE doc_id = %s;", (id, ))
+                        result = sqlcommand.fetchall()
+                        print_record(sqlcommand, result)
+                        print("System: Record added")
+                    except mysql.Error as err:
+                        mydb.rollback()
+                        print(f"Error: {err}")
+                        continue
                     ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
                     if(ch != 'y'):
                         break
@@ -334,14 +362,19 @@ def add_data(table_name):
                     except ValueError:
                         print("Error: Please enter a valid doctor's id")
                         continue
-                    query = "INSERT INTO patients(pat_no, name, aadhar, dob, gender, phone, address, doc_id) VALUES(%s, %s, %s, %s, %s, %s, %s, %s);"
-                    values  = (id, name, aadhar, dob, gender, phone, address, doc_id)
-                    sqlcommand.execute(query, values)
-                    mydb.commit()
-                    sqlcommand.execute("SELECT * FROM patients WHERE pat_no = %s;", (id, ))
-                    result = sqlcommand.fetchall()
-                    print_record(sqlcommand, result)
-                    print("System: Record added")
+                    try:
+                        query = "INSERT INTO patients(pat_no, name, aadhar, dob, gender, phone, address, doc_id) VALUES(%s, %s, %s, %s, %s, %s, %s, %s);"
+                        values  = (id, name, aadhar, dob, gender, phone, address, doc_id)
+                        sqlcommand.execute(query, values)
+                        mydb.commit()
+                        sqlcommand.execute("SELECT * FROM patients WHERE pat_no = %s;", (id, ))
+                        result = sqlcommand.fetchall()
+                        print_record(sqlcommand, result)
+                        print("System: Record added")
+                    except mysql.Error as err:
+                        mydb.rollback()
+                        print(f"Error: {err}")
+                        continue
                     ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
                     if(ch != 'y'):
                         break
@@ -363,14 +396,19 @@ def add_data(table_name):
                     except ValueError:
                         print("Error: Please enter a valid patient's number")
                         continue
-                    query = "INSERT INTO rooms(room_no, room_capacity, room_type, status, pat_no) VALUES(%s, %s, %s, %s, %s);"
-                    values = (no, capacity, type, status, pat_no)
-                    sqlcommand.execute(query, values)
-                    mydb.commit()
-                    sqlcommand.execute("SELECT * FROM rooms WHERE  room_no = %s;", (no, ))
-                    result = sqlcommand.fetchall()
-                    print_record(sqlcommand, result)
-                    print("System: Record added")
+                    try:
+                        query = "INSERT INTO rooms(room_no, room_capacity, room_type, status, pat_no) VALUES(%s, %s, %s, %s, %s);"
+                        values = (no, capacity, type, status, pat_no)
+                        sqlcommand.execute(query, values)
+                        mydb.commit()
+                        sqlcommand.execute("SELECT * FROM rooms WHERE  room_no = %s;", (no, ))
+                        result = sqlcommand.fetchall()
+                        print_record(sqlcommand, result)
+                        print("System: Record added")
+                    except mysql.Error as err:
+                        mydb.rollback()
+                        print(f"Error: {err}")
+                        continue
                     ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
                     if(ch != 'y'):
                         break
@@ -399,14 +437,19 @@ def add_data(table_name):
                         print("Error: Please enter valid charges")
                         continue
                     payment_status = input("Enter payment status(Paid/Pending): ")
-                    query = "INSERT INTO appointments(app_id, pat_no, doc_id, date, time,  status, amount, payment_status) VALUES(%s, %s, %s, %s, %s, %s, %s, %s);"
-                    values = (id, pat_no, doc_id, date, time, status, amount, payment_status)
-                    sqlcommand.execute(query, values)
-                    mydb.commit()
-                    sqlcommand.execute("SELECT * FROM appointments WHERE  app_id = %s;", (id, ))
-                    result = sqlcommand.fetchall()
-                    print_record(sqlcommand, result)
-                    print("System: Record added")
+                    try:
+                        query = "INSERT INTO appointments(app_id, pat_no, doc_id, date, time,  status, amount, payment_status) VALUES(%s, %s, %s, %s, %s, %s, %s, %s);"
+                        values = (id, pat_no, doc_id, date, time, status, amount, payment_status)
+                        sqlcommand.execute(query, values)
+                        mydb.commit()
+                        sqlcommand.execute("SELECT * FROM appointments WHERE  app_id = %s;", (id, ))
+                        result = sqlcommand.fetchall()
+                        print_record(sqlcommand, result)
+                        print("System: Record added")
+                    except mysql.Error as err:
+                        mydb.rollback()
+                        print(f"Error: {err}")
+                        continue
                     ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
                     if(ch != 'y'):
                         break
@@ -433,14 +476,19 @@ def add_data(table_name):
                         continue
                     diagnosis  = input("Enter the diagnosis:  ")
                     pres = input("Enter the prescription: ")
-                    query = "INSERT INTO medical_records(record_id, pat_no, doc_id, app_id, diagnosis, prescription) VALUES(%s, %s, %s, %s, %s, %s);"
-                    values = (id, pat_no, doc_id, app_id, diagnosis,  pres)
-                    sqlcommand.execute(query, values)
-                    mydb.commit()
-                    sqlcommand.execute("SELECT * FROM medical_records WHERE  record_id = %s;", (id, ))
-                    result = sqlcommand.fetchall()
-                    print_record(sqlcommand, result)
-                    print("System: Record added")
+                    try:
+                        query = "INSERT INTO medical_records(record_id, pat_no, doc_id, app_id, diagnosis, prescription) VALUES(%s, %s, %s, %s, %s, %s);"
+                        values = (id, pat_no, doc_id, app_id, diagnosis,  pres)
+                        sqlcommand.execute(query, values)
+                        mydb.commit()
+                        sqlcommand.execute("SELECT * FROM medical_records WHERE  record_id = %s;", (id, ))
+                        result = sqlcommand.fetchall()
+                        print_record(sqlcommand, result)
+                        print("System: Record added")
+                    except mysql.Error as err:
+                        mydb.rollback()
+                        print(f"Error: {err}")
+                        continue
                     ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
                     if(ch != 'y'):
                         break
@@ -456,14 +504,19 @@ def add_data(table_name):
                     except ValueError:
                         print("Error: Please enter a valid cost")
                         continue
-                    query = "INSERT INTO  lab_tests(test_id, test_name, cost) VALUES(%s, %s, %s);"
-                    values = (id, name, cost)
-                    sqlcommand.execute(query, values)
-                    mydb.commit()
-                    sqlcommand.execute("SELECT * FROM lab_tests WHERE  test_id = %s;", (id, ))
-                    result = sqlcommand.fetchall()
-                    print_record(sqlcommand, result)
-                    print("System: Record added")
+                    try:
+                        query = "INSERT INTO  lab_tests(test_id, test_name, cost) VALUES(%s, %s, %s);"
+                        values = (id, name, cost)
+                        sqlcommand.execute(query, values)
+                        mydb.commit()
+                        sqlcommand.execute("SELECT * FROM lab_tests WHERE  test_id = %s;", (id, ))
+                        result = sqlcommand.fetchall()
+                        print_record(sqlcommand, result)
+                        print("System: Record added")
+                    except mysql.Error as err:
+                        mydb.rollback()
+                        print(f"Error: {err}")
+                        continue
                     ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
                     if(ch != 'y'):
                         break
@@ -475,15 +528,20 @@ def add_data(table_name):
                     except ValueError:
                         print("Error: Please enter a valid number")
                         continue
-                    query = "INSERT INTO lab_bills(bill_id, pat_no, test_id, cost) VALUES(%s, %s, %s, %s);"
-                    values = (id, pat_no, test_id, 0)
-                    sqlcommand.execute(query, values)
-                    mydb.commit()
-                    sqlcommand.execute("SELECT * FROM lab_bills WHERE  bill_id = %s;", (id, ))
-                    result = sqlcommand.fetchall()
-                    print_record(sqlcommand, result)
-                    print("System: Record added")
-                    ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
+                    try:
+                        query = "INSERT INTO lab_bills(bill_id, pat_no, test_id, cost) VALUES(%s, %s, %s, %s);"
+                        values = (id, pat_no, test_id, 0)
+                        sqlcommand.execute(query, values)
+                        mydb.commit()
+                        sqlcommand.execute("SELECT * FROM lab_bills WHERE  bill_id = %s;", (id, ))
+                        result = sqlcommand.fetchall()
+                        print_record(sqlcommand, result)
+                        print("System: Record added")
+                        ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
+                    except mysql.Error as err:
+                        mydb.rollback()
+                        print(f"Error: {err}")
+                        continue
                     if(ch != 'y'):
                         break
                 case "inventory":
@@ -496,15 +554,20 @@ def add_data(table_name):
                         continue
                     name = input("Enter the medicine name: ")
                     expiry_date = input("Enter the expiry date(yyyy-mm-dd): ")
-                    type = input("Enter the medicine type(Allopathic/Homeopathic/Unani/Ayuvedic): ")
-                    query = "INSERT INTO inventory(med_id, med_name, stock, price, type, expiry_date) VALUES(%s, %s, %s, %s, %s, %s);"
-                    values = (id, name, stock, price, type, expiry_date)
-                    sqlcommand.execute(query, values)
-                    mydb.commit()
-                    sqlcommand.execute("SELECT * FROM inventory WHERE  med_id = %s;", (id, ))
-                    result = sqlcommand.fetchall()
-                    print_record(sqlcommand, result)
-                    print("System: Record added")
+                    type = input("Enter the medicine type(Allopathic/Homeopathic/Unani/Ayurvedic): ")
+                    try:
+                        query = "INSERT INTO inventory(med_id, med_name, stock, price, type, expiry_date) VALUES(%s, %s, %s, %s, %s, %s);"
+                        values = (id, name, stock, price, type, expiry_date)
+                        sqlcommand.execute(query, values)
+                        mydb.commit()
+                        sqlcommand.execute("SELECT * FROM inventory WHERE  med_id = %s;", (id, ))
+                        result = sqlcommand.fetchall()
+                        print_record(sqlcommand, result)
+                        print("System: Record added")
+                    except mysql.Error as err:
+                        mydb.rollback()
+                        print(f"Error: {err}")
+                        continue
                     ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
                     if(ch != 'y'):
                         break
@@ -518,14 +581,19 @@ def add_data(table_name):
                         print("Error: Please enter a valid number")
                         continue
                     dispensed = input("Enter the dispensed date(yyyy-mm-dd): ")
-                    query = "INSERT INTO pharmacy(dispense_id, pat_no, med_id, quantity, cost, amount, Dispensed) VALUES(%s, %s, %s, %s, %s, %s, %s);"
-                    values = (id, pat_no, med_id, quantity, 0, 0, dispensed)
-                    sqlcommand.execute(query, values)
-                    mydb.commit()
-                    sqlcommand.execute("SELECT * FROM pharmacy WHERE  dispense_id = %s;", (id, ))
-                    result = sqlcommand.fetchall()
-                    print_record(sqlcommand, result)
-                    print("System: Record added")
+                    try:
+                        query = "INSERT INTO pharmacy(dispense_id, pat_no, med_id, quantity, cost, amount, Dispensed) VALUES(%s, %s, %s, %s, %s, %s, %s);"
+                        values = (id, pat_no, med_id, quantity, 0, 0, dispensed)
+                        sqlcommand.execute(query, values)
+                        mydb.commit()
+                        sqlcommand.execute("SELECT * FROM pharmacy WHERE  dispense_id = %s;", (id, ))
+                        result = sqlcommand.fetchall()
+                        print_record(sqlcommand, result)
+                        print("System: Record added")
+                    except mysql.Error as err:
+                        mydb.rollback()
+                        print(f"Error: {err}")
+                        continue
                     ch = input("Do you want to add more entries(y/n)?: ").strip().lower()
                     if(ch != 'y'):
                         break
@@ -533,23 +601,31 @@ def add_data(table_name):
                     print("Error: Invalid table name")
                     break
     finally:
-        close_db_connection(mydb,  sqlcommand)
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb,  sqlcommand)
 
 def search_data(table_name):
-    mydb, sqlcommand = get_db_connection()
     pk_col = PK_MAP.get(table_name)
     if not pk_col:
         print("Error: Invalid table name")
         return
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         while True:
             try:
                 pk_val = int(input(f"Enter {pk_col} to search: "))
             except ValueError:
                 print("Error: Please enter a valid numeric ID.")
                 continue
-            sqlcommand.execute(f"SELECT * FROM {table_name} WHERE {pk_col} = %s;", (pk_val,))
-            result = sqlcommand.fetchall()
+            try:
+                sqlcommand.execute(f"SELECT * FROM {table_name} WHERE {pk_col} = %s;", (pk_val,))
+                result = sqlcommand.fetchall()
+            except mysql.Error as err:
+                mydb.rollback()
+                print(f"Error: {err}")
+                continue
             if result:
                 print_record(sqlcommand, result)
             else:
@@ -558,15 +634,20 @@ def search_data(table_name):
             if input("Do you want to search again(y/n)?: ").strip().lower() != 'y':
                 break
     finally:
-        close_db_connection(mydb, sqlcommand)
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def delete_data(table_name):
-    mydb, sqlcommand = get_db_connection()
     pk_col = PK_MAP.get(table_name)
     if not pk_col:
         print("Error: Invalid table name")
         return
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         while True:
             try:
                 pk_val = int(input(f"Enter {pk_col} to delete: "))
@@ -583,15 +664,26 @@ def delete_data(table_name):
             except mysql.Error as err:
                 mydb.rollback()
                 print(f"Database Error: {err}")
+                continue
             if input("Do you want to delete another record(y/n)?: ").strip().lower() != 'y':
                 break
+    except mysql.Error as err:
+        if mydb is not None:
+            mydb.rollback()
+        print(f"Error: {err}")
+    
     finally:
-        close_db_connection(mydb, sqlcommand)
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 def update_data(table_name):
-    mydb, sqlcommand = get_db_connection()
     print("\n*** RECORD UPDATION MENU ***")
+    mydb = None
+    sqlcommand = None
     try:
+        mydb, sqlcommand = get_db_connection()
         while True:
          match table_name:
             case "departments":
@@ -600,8 +692,13 @@ def update_data(table_name):
                 except ValueError:
                     print("Error: Please enter a valid number.\n")
                     continue
-                sqlcommand.execute("SELECT * FROM departments WHERE department_code = %s;", (dept_code,))
-                result = sqlcommand.fetchall()
+                try:
+                    sqlcommand.execute("SELECT * FROM departments WHERE department_code = %s;", (dept_code,))
+                    result = sqlcommand.fetchall()
+                except mysql.Error as err:
+                    mydb.rollback()
+                    print(f"Error: {err}")
+                    continue
                 if not result:
                     print("Error: Record not found.\n")
                     break
@@ -623,7 +720,7 @@ def update_data(table_name):
                         mydb.commit()
                         print("System: Record Updated\n")
                     elif ch == 'c':
-                        break
+                        return
                     else:
                         print("Error: Invalid value entered\n")
                 except mysql.Error as err:
@@ -636,8 +733,13 @@ def update_data(table_name):
                 except ValueError:
                     print("Error: Please enter a valid number.\n")
                     continue
-                sqlcommand.execute("SELECT * FROM doctors WHERE doc_id = %s;", (doc_id,))
-                result = sqlcommand.fetchall()
+                try:
+                    sqlcommand.execute("SELECT * FROM doctors WHERE doc_id = %s;", (doc_id,))
+                    result = sqlcommand.fetchall()
+                except mysql.Error as err:
+                    mydb.rollback()
+                    print(f"Error: {err}")
+                    continue
                 if not result:
                     print("Error: Record not found.\n")
                     break
@@ -671,7 +773,7 @@ def update_data(table_name):
                         mydb.commit()
                         print("System: Record Updated\n")
                     elif ch == 'e':
-                        break
+                       return
                     else:
                         print("Error: Invalid value entered\n")
                 except (ValueError, mysql.Error) as err:
@@ -684,8 +786,13 @@ def update_data(table_name):
                 except ValueError:
                     print("Error: Please enter a valid number.\n")
                     continue
-                sqlcommand.execute("SELECT * FROM patients WHERE pat_no = %s;", (pat_no,))
-                result = sqlcommand.fetchall()
+                try:
+                    sqlcommand.execute("SELECT * FROM patients WHERE pat_no = %s;", (pat_no,))
+                    result = sqlcommand.fetchall()
+                except mysql.Error as err:
+                    mydb.rollback()
+                    print(f"Error: {err}")
+                    continue
                 if not result:
                     print("Error: Record not found.\n")
                     break
@@ -737,7 +844,7 @@ def update_data(table_name):
                         mydb.commit()
                         print("System: Record Updated\n")
                     elif ch == 'h':
-                        break
+                        return
                     else:
                         print("Error: Invalid value entered\n")
                 except (ValueError, mysql.Error) as err:
@@ -750,8 +857,13 @@ def update_data(table_name):
                 except ValueError:
                     print("Error: Please enter a valid number.\n")
                     continue
-                sqlcommand.execute("SELECT * FROM rooms WHERE room_no = %s;", (room_no,))
-                result = sqlcommand.fetchall()
+                try:
+                    sqlcommand.execute("SELECT * FROM rooms WHERE room_no = %s;", (room_no,))
+                    result = sqlcommand.fetchall()
+                except mysql.Error as err:
+                    mydb.rollback()
+                    print(f"Error: {err}")
+                    continue
                 if not result:
                     print("Error: Record not found.\n")
                     break
@@ -789,7 +901,7 @@ def update_data(table_name):
                         mydb.commit()
                         print("System: Record Updated\n")
                     elif ch == 'e':
-                        break
+                        return
                     else:
                         print("Error: Invalid value entered\n")
                 except (ValueError, mysql.Error) as err:
@@ -802,8 +914,13 @@ def update_data(table_name):
                 except ValueError:
                     print("Error: Please enter a valid number.\n")
                     continue
-                sqlcommand.execute("SELECT * FROM appointments WHERE app_id = %s;", (app_id,))
-                result = sqlcommand.fetchall()
+                try:
+                    sqlcommand.execute("SELECT * FROM appointments WHERE app_id = %s;", (app_id,))
+                    result = sqlcommand.fetchall()
+                except mysql.Error as err:
+                    mydb.rollback()
+                    print(f"Error: {err}")
+                    continue
                 if not result:
                     print("Error: Record not found.\n")
                     break
@@ -855,7 +972,7 @@ def update_data(table_name):
                         mydb.commit()
                         print("System: Record Updated\n")
                     elif ch == 'h':
-                        break
+                        return
                     else:
                         print("Error: Invalid value entered\n")
                 except (ValueError, mysql.Error) as err:
@@ -868,8 +985,13 @@ def update_data(table_name):
                 except ValueError:
                     print("Error: Please enter a valid number.\n")
                     continue
-                sqlcommand.execute("SELECT * FROM medical_records WHERE record_id = %s;", (rec_id,))
-                result = sqlcommand.fetchall()
+                try:
+                    sqlcommand.execute("SELECT * FROM medical_records WHERE record_id = %s;", (rec_id,))
+                    result = sqlcommand.fetchall()
+                except mysql.Error as err:
+                    mydb.rollback()
+                    print(f"Error: {err}")
+                    continue
                 if not result:
                     print("Error: Record not found.\n")
                     break
@@ -909,7 +1031,7 @@ def update_data(table_name):
                         mydb.commit()
                         print("System: Record Updated\n")
                     elif ch == 'f':
-                        break
+                        return
                     else:
                         print("Error: Invalid value entered\n")
                 except (ValueError, mysql.Error) as err:
@@ -922,8 +1044,13 @@ def update_data(table_name):
                 except ValueError:
                     print("Error: Please enter a valid number.\n")
                     continue
-                sqlcommand.execute("SELECT * FROM lab_tests WHERE test_id = %s;", (test_id,))
-                result = sqlcommand.fetchall()
+                try:
+                    sqlcommand.execute("SELECT * FROM lab_tests WHERE test_id = %s;", (test_id,))
+                    result = sqlcommand.fetchall()
+                except mysql.Error as err:
+                    mydb.rollback()
+                    print(f"Error: {err}")
+                    continue
                 if not result:
                     print("Error: Record not found.\n")
                     break
@@ -945,7 +1072,7 @@ def update_data(table_name):
                         mydb.commit()
                         print("System: Record Updated\n")
                     elif ch == 'c':
-                        break
+                        return
                     else:
                         print("Error: Invalid value entered\n")
                 except (ValueError, mysql.Error) as err:
@@ -958,8 +1085,13 @@ def update_data(table_name):
                 except ValueError:
                     print("Error: Please enter a valid number.\n")
                     continue
-                sqlcommand.execute("SELECT * FROM lab_bills WHERE bill_id = %s;", (bill_id,))
-                result = sqlcommand.fetchall()
+                try:
+                    sqlcommand.execute("SELECT * FROM lab_bills WHERE bill_id = %s;", (bill_id,))
+                    result = sqlcommand.fetchall()
+                except mysql.Error as err:
+                    mydb.rollback()
+                    print(f"Error: {err}")
+                    continue
                 if not result:
                     print("Error: Record not found.\n")
                     break
@@ -981,7 +1113,7 @@ def update_data(table_name):
                         mydb.commit()
                         print("System: Record Updated\n")
                     elif ch == 'c':
-                        break
+                       return
                     else:
                         print("Error: Invalid value entered\n")
                 except (ValueError, mysql.Error) as err:
@@ -994,8 +1126,13 @@ def update_data(table_name):
                 except ValueError:
                     print("Error: Please enter a valid number.\n")
                     continue
-                sqlcommand.execute("SELECT * FROM inventory WHERE med_id = %s;", (med_id,))
-                result = sqlcommand.fetchall()
+                try:
+                    sqlcommand.execute("SELECT * FROM inventory WHERE med_id = %s;", (med_id,))
+                    result = sqlcommand.fetchall()
+                except mysql.Error as err:
+                    mydb.rollback()
+                    print(f"Error: {err}")
+                    continue
                 if not result:
                     print("Error: Record not found.\n")
                     break
@@ -1035,7 +1172,7 @@ def update_data(table_name):
                         mydb.commit()
                         print("System: Record Updated\n")
                     elif ch == 'f':
-                        break
+                        return
                     else:
                         print("Error: Invalid value entered\n")
                 except (ValueError, mysql.Error) as err:
@@ -1048,8 +1185,13 @@ def update_data(table_name):
                 except ValueError:
                     print("Error: Please enter a valid number.\n")
                     continue
-                sqlcommand.execute("SELECT * FROM pharmacy WHERE dispense_id = %s;", (dispense_id,))
-                result = sqlcommand.fetchall()
+                try:
+                    sqlcommand.execute("SELECT * FROM pharmacy WHERE dispense_id = %s;", (dispense_id,))
+                    result = sqlcommand.fetchall()
+                except mysql.Error as err:
+                    mydb.rollback()
+                    print(f"Error: {err}")
+                    continue
                 if not result:
                     print("Error: Record not found.\n")
                     break
@@ -1083,7 +1225,7 @@ def update_data(table_name):
                         mydb.commit()
                         print("System: Record Updated\n")
                     elif ch == 'e':
-                        break
+                        return
                     else:
                         print("Error: Invalid value entered\n")
                 except (ValueError, mysql.Error) as err:
@@ -1095,9 +1237,12 @@ def update_data(table_name):
          ch2 = input("Do you want to update more entries(y/n)?: ").strip().lower()
          if ch2 != 'y':
           break
+   
     finally:
-        close_db_connection(mydb, sqlcommand)
-
+        if mydb is not None and sqlcommand is not None:
+            close_db_connection(mydb, sqlcommand)
+        elif mydb is not None:
+            mydb.close()
 
 if __name__ == "__main__":
     create_database()
