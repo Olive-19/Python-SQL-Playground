@@ -10,7 +10,8 @@ def create_database():
       sqlcommand.execute("CREATE DATABASE IF NOT EXISTS bank;")
       mydb.commit()
    finally:
-      close_db_connection(mydb, sqlcommand)
+      if mydb is not None and sqlcommand is not None:
+         close_db_connection(mydb, sqlcommand)
 
 def get_db_connection():
   mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD, database = "bank")
@@ -66,7 +67,8 @@ def create_file():
       print(f"Error: {err}")
       mydb.rollback()
    finally:
-      close_db_connection(mydb, sqlcommand)
+      if mydb is not None and sqlcommand is not None:
+         close_db_connection(mydb, sqlcommand)
 
 def master_check_balance():
    mydb, sqlcommand = get_db_connection()
@@ -78,7 +80,8 @@ def master_check_balance():
       print(f"Error: {err}")
       mydb.rollback()
    finally:
-      close_db_connection(mydb, sqlcommand)
+      if mydb is not None and sqlcommand is not None:
+         close_db_connection(mydb, sqlcommand)
 
 def check_balance():
    mydb, sqlcommand = get_db_connection()
@@ -99,7 +102,8 @@ def check_balance():
       else:
          print("\nError: Account Number is invalid")
    finally:
-      close_db_connection(mydb, sqlcommand)
+      if mydb is not None and sqlcommand is not None:
+         close_db_connection(mydb, sqlcommand)
 
 def create_account():
    try:
@@ -134,7 +138,8 @@ def create_account():
             print("\nAccount Registration complete. Thank You for trusting us")
             break
    finally:
-      close_db_connection(mydb, sqlcommand)
+      if mydb is not None and sqlcommand is not None:
+         close_db_connection(mydb, sqlcommand)
 
 def deposit_money():
    mydb, sqlcommand = get_db_connection()
@@ -176,7 +181,8 @@ def deposit_money():
                print(f"Error: {err}")
                mydb.rollback()
    finally:
-      close_db_connection(mydb, sqlcommand)
+      if mydb is not None and sqlcommand is not None:
+         close_db_connection(mydb, sqlcommand)
    
 def withdraw_money():
    mydb, sqlcommand = get_db_connection()
@@ -222,7 +228,8 @@ def withdraw_money():
             mydb.rollback()
             continue
    finally:
-      close_db_connection(mydb, sqlcommand)
+      if mydb is not None and sqlcommand is not None:
+         close_db_connection(mydb, sqlcommand)
 
 def update_details():
  mydb, sqlcommand = get_db_connection()
@@ -334,7 +341,8 @@ def update_details():
             break
       mydb.commit()
  finally:
-    close_db_connection(mydb, sqlcommand)
+   if mydb is not None and sqlcommand is not None:
+      close_db_connection(mydb, sqlcommand)
 
 def delete_account():
  mydb, sqlcommand = get_db_connection()
@@ -384,7 +392,8 @@ def delete_account():
          mydb.rollback()
          continue
  finally:
-    close_db_connection(mydb, sqlcommand)
+   if mydb is not None and sqlcommand is not None:
+      close_db_connection(mydb, sqlcommand)
     
 def search_account():
  mydb, sqlcommand = get_db_connection()
@@ -418,9 +427,9 @@ def search_account():
        mydb.rollback()
        continue
  finally:
-   close_db_connection(mydb, sqlcommand)
+   if mydb is not None and sqlcommand is not None:
+      close_db_connection(mydb, sqlcommand)
 
-def add_loan():
  mydb, sqlcommand = get_db_connection()
  try:
    while True:
@@ -463,7 +472,8 @@ def add_loan():
          mydb.rollback()
          continue
  finally:
-      close_db_connection(mydb, sqlcommand)
+      if mydb is not None and sqlcommand is not None:
+         close_db_connection(mydb, sqlcommand)
 
 def search_loan_data():
    mydb, sqlcommand = get_db_connection()
@@ -491,7 +501,8 @@ def search_loan_data():
             mydb.rollback()
             continue
    finally:
-      close_db_connection(mydb, sqlcommand)
+      if mydb is not None and sqlcommand is not None:
+         close_db_connection(mydb, sqlcommand)
 
 def delete_loan():
  mydb, sqlcommand = get_db_connection()
@@ -525,7 +536,8 @@ def delete_loan():
          mydb.rollback()
          continue
  finally:
-   close_db_connection(mydb, sqlcommand)
+   if mydb is not None and sqlcommand is not None:
+      close_db_connection(mydb, sqlcommand)
 
 def menu():
     while True:
