@@ -11,11 +11,13 @@ def create_database():
         mydb.commit()
     except mysql.Error as err:
         print(f"Error: {err}")
+        return False
     finally:
         if mydb is not None and sqlcommand is not None:
             close_db_connection(mydb, sqlcommand)
         elif mydb is not None:
             mydb.close()
+    return True
 
 def get_db_connection():
     mydb = mysql.connect(host = DB_HOST, user = DB_USER, password = DB_PASSWORD, database = "library")
@@ -51,11 +53,13 @@ def create_tables():
         except mysql.Error as err:
             print(f"Error: {err}")
             mydb.rollback()
+            return False
     finally:
         if mydb is not None and sqlcommand is not None:
             close_db_connection(mydb, sqlcommand)
         elif mydb is not None:
             mydb.close()
+    return True
 
 def _render_table(headers, rows):
     """Renders normalized headers and rows in a bordered SQL-like table."""
