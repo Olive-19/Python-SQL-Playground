@@ -584,7 +584,6 @@ def menu():
      else:
         print("Invalid choice. Please enter a number between (1-12) : ")
 
-
 if __name__ == "__main__":
    create_database()
    create_file()
