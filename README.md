@@ -64,10 +64,11 @@ To run these projects, you will need
 
 ## Usage
 1) Configure Your Database Credentials
-Create a config.py file with your local MySQL root password:
-DB_PASSWORD = "your_mysql_password"
 
-2) Run a Project Script
+2) Create a config.py file with your local MySQL root password, username and host:
+DB_USER = "your_mysql_username"
+
+3) Run a Project Script
 Navigate to the directory and run the desired Python script:
 Example: python hello.py or python app.py
 
