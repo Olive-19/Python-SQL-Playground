@@ -68,8 +68,7 @@ To run these projects, you will need
 2) Create a config.py file with your local MySQL root password, username and host:
 DB_USER = "your_mysql_username"
 
-3) Run a Project Script
-Navigate to the directory and run the desired Python script:
+3) To Run the Project Script, navigate to the directory and run the desired Python script:
 Example: python hello.py or python app.py
 
 
